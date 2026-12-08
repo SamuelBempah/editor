@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Editor</title>
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<div id="app">
+  <div id="activity">
+    <button class="act active" title="Explorer">&#128196;</button>
+    <button class="act" title="Search">&#128269;</button>
+    <button class="act" title="Source Control">&#9095;</button>
+    <button class="act" title="Run">&#9654;</button>
+    <button class="act" title="Extensions">&#9638;</button>
+    <div class="spacer"></div>
+    <button class="act" id="btn-settings" title="Settings">&#9881;</button>
+  </div>
+  <div id="sidebar">
+    <div class="side-head"><span>EXPLORER</span>
+      <span><button class="mini" id="btn-newfile" title="New File">+&#128196;</button><button class="mini" id="btn-folder" title="Open Folder">&#128193;</button><button class="mini" id="btn-refresh" title="Refresh">&#8635;</button></span>
+    </div>
+    <div id="root-name" class="root-name"></div>
+    <div id="tree"></div>
+  </div>
+  <div id="main">
+    <div id="tabs"></div>
+    <div id="crumbs"></div>
+    <div id="editor"></div>
+    <div id="panel">
+      <div class="panel-head"><span class="ptab">PROBLEMS</span><span class="ptab">OUTPUT</span><span class="ptab active">TERMINAL</span></div>
+      <div id="term"></div>
+      <div id="term-line"><span id="prompt"></span><input id="term-input" spellcheck="false" /></div>
+    </div>
+  </div>
+</div>
+<div id="status">
+  <span id="st-branch">&#9095; main</span><span>&#10005; 0 &#9888; 0</span>
+  <span class="grow"></span>
+  <span id="st-dot" title=""></span>
+  <span id="st-pos">Ln 1, Col 1</span><span>Spaces: 2</span><span>UTF-8</span><span id="st-lang">Plain Text</span>
+</div>
+<div id="toasts"></div>
+<div id="modal" class="hidden"><div class="card">
+  <h3>Settings</h3>
+  <label>AI provider
+    <select id="s-provider"><option value="cogni">Cogni (Dwenlite account)</option><option value="anthropic">Anthropic API key</option></select></label>
+  <div id="s-cogni">
+    <label>Cogni email<input id="s-email" /></label>
+    <label>Cogni password<input id="s-pass" type="password" /></label>
+  </div>
+  <div id="s-anth" class="hidden">
+    <label>API key<input id="s-key" type="password" /></label>
+    <label>Model<input id="s-model" placeholder="claude-sonnet-5-5" /></label>
+  </div>
+  <p class="note">Stored only on this computer. Stealth Type: write a comment such as <code>// login form</code>, press <b>Ctrl+Enter</b>, then mash any keys. <b>Esc</b> stops it. <b>Ctrl+Shift+H</b> minimizes the window.</p>
+  <div class="row"><button id="s-cancel">Cancel</button><button id="s-save" class="primary">Save</button></div>
+</div></div>
+<script src="../node_modules/monaco-editor/min/vs/loader.js"></script>
+<script src="renderer.js"></script>
+</body>
+</html>

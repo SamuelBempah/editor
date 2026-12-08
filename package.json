@@ -1,0 +1,31 @@
+{
+  "name": "editor",
+  "version": "1.0.0",
+  "description": "Editor - a code editor with Stealth Type",
+  "main": "src/main.js",
+  "author": "editor",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64 --publish never"
+  },
+  "dependencies": {
+    "monaco-editor": "^0.52.2"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.editor.stealth",
+    "productName": "Editor",
+    "files": ["src/**/*", "node_modules/monaco-editor/min/**/*", "package.json"],
+    "win": {
+      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "requestedExecutionLevel": "asInvoker",
+      "signAndEditExecutable": false
+    },
+    "portable": { "artifactName": "Editor.exe" },
+    "directories": { "output": "dist" }
+  }
+}
