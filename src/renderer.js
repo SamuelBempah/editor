@@ -2,7 +2,7 @@
 const $ = (s) => document.querySelector(s);
 const state = { root: '', tabs: [], active: null, selected: '', open: new Set(['']) };
 let editor;
-const stealth = { queue: '', pos: 0, armed: false, busy: false, pending: false };
+const stealth = { queue: '', pos: 0, armed: false, busy: false, pending: false, start: 0, editing: false, hinted: false, model: null };
 
 // ---------- helpers
 function toast(msg, buttons = [], ms = 15000) {
@@ -48,6 +48,7 @@ async function openFile(rel, content) {
     tab = { path: rel, model }; state.tabs.push(tab);
     model.onDidChangeContent(() => { clearTimeout(tab.t); tab.t = setTimeout(() => api.write(state.root, rel, model.getValue()), 600); });
   }
+  if (stealth.model && stealth.model !== tab.model) stopStealth();
   state.active = tab; editor.setModel(tab.model); drawTabs(); editor.focus();
   $('#crumbs').textContent = rel.split('/').join('  ›  ');
   $('#st-lang').textContent = tab.model.getLanguageId();
@@ -90,17 +91,17 @@ async function startStealth2() {
   // find the comment line at or above the cursor
   let ln = sel.lineNumber, request = '';
   for (; ln >= Math.max(1, sel.lineNumber - 3); ln--) {
-    const m = model.getLineContent(ln).match(/^\s*(?:\/\/|#|--|\/\*+|\*)\s*(.+?)\s*(?:\*\/)?$/);
-    if (m) { request = m[1]; break; }
+    const m = model.getLineContent(ln).match(/^\s*(?:\/\/|#|--|\/\*+|\*)\s*(.*?)\s*(?:\*\/)?$/);
+    if (m) { request = m[1] || 'Continue the code from where the file leaves off, following the project notes.'; break; }
   }
-  if (!request) { toast('Write a comment first, for example <code>// login form with validation</code>, then press Ctrl+Enter.'); return; }
+  if (!request) { toast('Write a comment first, for example <code>// login form with validation</code>, then press Enter. A bare <code>//</code> continues the code.'); return; }
   const cfg = await api.getSettings();
   const ok = cfg.provider === 'anthropic' ? !!cfg.apiKey : !!(cfg.cogniEmail && cfg.cogniPassword);
   if (!ok) { toast('Set up the AI first: click the gear icon (bottom left) and add your Cogni login or API key.', [['Open settings', openSettings]], 60000); return; }
   stealth.busy = true; stealth.queue = ''; stealth.armed = false; setDot(true);
   const offset = model.getOffsetAt({ lineNumber: ln, column: model.getLineMaxColumn(ln) });
   const full = model.getValue();
-  const r = await api.ai({ request, fileName: state.active.path, language: model.getLanguageId(), before: full.slice(0, offset), after: full.slice(offset) });
+  const r = await api.ai({ root: state.root, request, fileName: state.active.path, language: model.getLanguageId(), before: full.slice(0, offset), after: full.slice(offset) });
   stealth.busy = false;
   if (r.error) { setDot(false); toast('AI error: ' + r.error, [], 60000); return; }
   const code = cleanCode(r.text);
@@ -109,19 +110,22 @@ async function startStealth2() {
   const nextBlank = ln + 1 <= model.getLineCount() && model.getLineContent(ln + 1).trim() === '';
   if (nextBlank) { editor.setPosition({ lineNumber: ln + 1, column: model.getLineMaxColumn(ln + 1) }); stealth.queue = code; }
   else { editor.setPosition({ lineNumber: ln, column: model.getLineMaxColumn(ln) }); stealth.queue = '\n' + code; }
-  stealth.pos = 0; stealth.armed = true;
+  stealth.pos = 0; stealth.armed = true; stealth.model = model; stealth.hinted = false;
+  stealth.start = model.getOffsetAt(editor.getPosition());
 }
 function stealthStep() {
   const n = 1;
   let text = stealth.queue.slice(stealth.pos, stealth.pos + n);
   stealth.pos += text.length;
   const sel = editor.getSelection();
+  stealth.editing = true;
   editor.executeEdits('stealth', [{ range: sel, text, forceMoveMarkers: true }]);
+  stealth.editing = false;
   editor.revealPositionInCenterIfOutsideViewport(editor.getPosition());
   if (stealth.pos >= stealth.queue.length) { finishStealth(); }
 }
-function stopStealth() { stealth.armed = false; stealth.queue = ''; setDot(false); }
-function finishStealth() { stopStealth(); setTimeout(scanHints, 400); }
+function stopStealth() { stealth.armed = false; stealth.queue = ''; stealth.pos = 0; setDot(false); }
+function finishStealth() { setDot(false); if (!stealth.hinted) { stealth.hinted = true; setTimeout(scanHints, 400); } }
 
 // ---------- hints: missing files and dependencies
 async function scanHints() {
@@ -176,21 +180,35 @@ require(['vs/editor/editor.main'], async () => {
   const files = await api.list(state.root, '');
   if (!files.length) await newFile('index.js'); else { const f = files.find((x) => !x.dir); if (f) openFile(f.name); }
 
+  // deleting what was typed rewinds the queue, so the next keys type the deleted text again
+  editor.onDidChangeModelContent((e) => {
+    if (!stealth.armed || stealth.editing || editor.getModel() !== stealth.model) return;
+    for (const c of e.changes) {
+      const end = c.rangeOffset + c.rangeLength, regionEnd = stealth.start + stealth.pos;
+      if (c.text === '' && c.rangeOffset >= stealth.start && end === regionEnd) stealth.pos = Math.max(0, stealth.pos - c.rangeLength);
+      else if (end <= stealth.start) stealth.start += c.text.length - c.rangeLength;
+    }
+  });
   editor.onDidChangeCursorPosition((e) => { $('#st-pos').textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`; });
   editor.onKeyDown((e) => {
     const be = e.browserEvent;
     if (be.ctrlKey && be.key === 'Enter') { e.preventDefault(); e.stopPropagation(); startStealth(); return; }
     if ((stealth.busy || stealth.pending) && !be.ctrlKey && !be.metaKey && !be.altKey && (be.key.length === 1 || be.key === 'Enter' || be.key === 'Tab')) { e.preventDefault(); e.stopPropagation(); return; }
-    if (!stealth.armed) {
+    const typing = stealth.armed && stealth.pos < stealth.queue.length;
+    if (typing && be.key === 'Escape') { e.preventDefault(); stopStealth(); return; }
+    if (!typing) {
       if (be.key === 'Enter' && !be.ctrlKey && !be.shiftKey) {
         const p = editor.getPosition(), line = editor.getModel().getLineContent(p.lineNumber);
-        if (p.column > line.length && /^\s*(?:\/\/|#|--)\s*\S.{6,}$/.test(line)) { stealth.pending = true; setTimeout(startStealth, 30); }
+        if (p.column > line.length && /^\s*(?:\/\/|#|--)\s*(?:\S.{6,})?$/.test(line)) { stealth.pending = true; setTimeout(startStealth, 30); }
       }
       return;
     }
-    if (be.key === 'Escape') { e.preventDefault(); stopStealth(); return; }
     if (be.ctrlKey || be.metaKey || be.altKey) return;
-    if (be.key.length === 1 || be.key === 'Enter' || be.key === 'Tab') { e.preventDefault(); e.stopPropagation(); stealthStep(); }
+    if (be.key.length === 1 || be.key === 'Enter' || be.key === 'Tab') {
+      // the cursor was moved somewhere else: stop and let the key type normally
+      if (!editor.getSelection().isEmpty() || editor.getModel() !== stealth.model || editor.getModel().getOffsetAt(editor.getPosition()) !== stealth.start + stealth.pos) { stopStealth(); return; }
+      e.preventDefault(); e.stopPropagation(); stealthStep();
+    }
   });
   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => state.active && api.write(state.root, state.active.path, state.active.model.getValue()));
 });

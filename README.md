@@ -18,3 +18,10 @@ Actions tab -> **Build Editor.exe** -> Run workflow -> download the `Editor-exe`
 
 ## Run from source
 `npm install && npm start`
+
+## Notes files
+Any `.md` file in your workspace (up to 3 folders deep) is sent to the AI as project notes, so you can describe what you're building once and keep typing `//` comments.
+
+## Continue and delete
+- A bare `//` followed by Enter continues the code from where the file leaves off.
+- If you delete text that Stealth Type typed, the next keys type that same text again instead of skipping ahead.

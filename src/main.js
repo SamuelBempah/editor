@@ -53,9 +53,25 @@ async function cogniLogin(email, password) {
   if (!r.ok) throw new Error(j.error?.message || 'Cogni sign-in failed');
   return j.idToken;
 }
-ipcMain.handle('ai', async (_e, { request, fileName, language, before, after }) => {
+function collectNotes(root) {
+  const out = []; let total = 0;
+  const walk = (dir, depth) => {
+    let items = []; try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const d of items) {
+      if (['node_modules', '.git'].includes(d.name)) continue;
+      const f = path.join(dir, d.name);
+      if (d.isDirectory()) { if (depth < 3) walk(f, depth + 1); }
+      else if (/\.md$/i.test(d.name) && total < 24000) {
+        try { const t = fs.readFileSync(f, 'utf8').slice(0, 8000); total += t.length; out.push(`--- ${path.relative(root, f)} ---\n${t}`); } catch {}
+      }
+    }
+  };
+  walk(root, 0); return out.join('\n\n');
+}
+ipcMain.handle('ai', async (_e, { root, request, fileName, language, before, after }) => {
   const s = readSettings();
-  const prompt = `File: ${fileName} (${language})\n\nCode before cursor:\n${before.slice(-6000)}\n\nCode after cursor:\n${after.slice(0, 2000)}\n\nTask: ${request}`;
+  const notes = root ? collectNotes(root) : '';
+  const prompt = `${notes ? 'Project notes (from .md files in the workspace; follow them):\n' + notes + '\n\n' : ''}File: ${fileName} (${language})\n\nCode before cursor:\n${before.slice(-6000)}\n\nCode after cursor:\n${after.slice(0, 2000)}\n\nTask: ${request}`;
   try {
     if (s.provider === 'anthropic') {
       if (!s.apiKey) throw new Error('Add your API key in Settings (gear icon).');
