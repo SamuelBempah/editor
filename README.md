@@ -5,7 +5,7 @@ A VS Code-style code editor (Monaco + Electron) with **Stealth Type**.
 ## Stealth Type
 1. Write a comment describing what you want, e.g. `// express server with a /health route`.
 2. Press **Enter** (or Ctrl+Enter). A tiny dot appears in the status bar while the AI works.
-3. Mash any keys: the generated code types itself, a few characters per keypress.
+3. Mash any keys: the generated code types itself, one character per keypress.
 4. **Esc** stops it. **Ctrl+Shift+H** minimizes the window.
 
 When it finishes, pop-ups offer to create missing files and "install" missing packages.

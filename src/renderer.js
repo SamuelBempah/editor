@@ -112,7 +112,7 @@ async function startStealth2() {
   stealth.pos = 0; stealth.armed = true;
 }
 function stealthStep() {
-  const n = 2 + Math.floor(Math.random() * 4);
+  const n = 1;
   let text = stealth.queue.slice(stealth.pos, stealth.pos + n);
   stealth.pos += text.length;
   const sel = editor.getSelection();
