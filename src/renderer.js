@@ -45,6 +45,7 @@ async function openFile(rel, content) {
   if (!tab) {
     const text = content ?? await api.read(state.root, rel);
     const model = monaco.editor.createModel(text, undefined, monaco.Uri.file('/' + rel));
+    model.setEOL(monaco.editor.EndOfLineSequence.LF); // CRLF (the Windows default) breaks Stealth Type's offset tracking
     tab = { path: rel, model }; state.tabs.push(tab);
     model.onDidChangeContent(() => { clearTimeout(tab.t); tab.t = setTimeout(() => api.write(state.root, rel, model.getValue()), 600); });
   }
