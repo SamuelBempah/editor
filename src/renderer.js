@@ -2,16 +2,16 @@
 const $ = (s) => document.querySelector(s);
 const state = { root: '', tabs: [], active: null, selected: '', open: new Set(['']) };
 let editor;
-const stealth = { queue: '', pos: 0, armed: false, busy: false };
+const stealth = { queue: '', pos: 0, armed: false, busy: false, pending: false };
 
 // ---------- helpers
-function toast(msg, buttons = []) {
+function toast(msg, buttons = [], ms = 15000) {
   const el = document.createElement('div'); el.className = 'toast';
   el.innerHTML = `<div>${msg}</div>`;
   const b = document.createElement('div'); b.className = 'b';
   buttons.forEach(([label, fn, sec]) => { const x = document.createElement('button'); x.textContent = label; if (sec) x.className = 'sec'; x.onclick = () => { fn && fn(); el.remove(); }; b.appendChild(x); });
   if (buttons.length) el.appendChild(b);
-  $('#toasts').appendChild(el); setTimeout(() => el.remove(), 15000);
+  $('#toasts').appendChild(el); setTimeout(() => el.remove(), ms);
 }
 const term = (t) => { const d = $('#term'); d.textContent += t + '\n'; d.scrollTop = d.scrollHeight; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,6 +82,9 @@ function cleanCode(t) {
   return t.replace(/\s+$/, '');
 }
 async function startStealth() {
+  try { await startStealth2(); } finally { stealth.pending = false; }
+}
+async function startStealth2() {
   if (stealth.busy || !state.active) return;
   const model = editor.getModel(); const sel = editor.getPosition();
   // find the comment line at or above the cursor
@@ -91,17 +94,22 @@ async function startStealth() {
     if (m) { request = m[1]; break; }
   }
   if (!request) { toast('Write a comment first, for example <code>// login form with validation</code>, then press Ctrl+Enter.'); return; }
+  const cfg = await api.getSettings();
+  const ok = cfg.provider === 'anthropic' ? !!cfg.apiKey : !!(cfg.cogniEmail && cfg.cogniPassword);
+  if (!ok) { toast('Set up the AI first: click the gear icon (bottom left) and add your Cogni login or API key.', [['Open settings', openSettings]], 60000); return; }
   stealth.busy = true; stealth.queue = ''; stealth.armed = false; setDot(true);
   const offset = model.getOffsetAt({ lineNumber: ln, column: model.getLineMaxColumn(ln) });
   const full = model.getValue();
   const r = await api.ai({ request, fileName: state.active.path, language: model.getLanguageId(), before: full.slice(0, offset), after: full.slice(offset) });
   stealth.busy = false;
-  if (r.error) { setDot(false); toast('AI error: ' + r.error); return; }
+  if (r.error) { setDot(false); toast('AI error: ' + r.error, [], 60000); return; }
   const code = cleanCode(r.text);
   if (!code) { setDot(false); toast('The AI returned nothing. Try rewording the comment.'); return; }
   // move cursor to end of the comment line, then queue a newline + the code
-  editor.setPosition({ lineNumber: ln, column: model.getLineMaxColumn(ln) });
-  stealth.queue = '\n' + code; stealth.pos = 0; stealth.armed = true;
+  const nextBlank = ln + 1 <= model.getLineCount() && model.getLineContent(ln + 1).trim() === '';
+  if (nextBlank) { editor.setPosition({ lineNumber: ln + 1, column: model.getLineMaxColumn(ln + 1) }); stealth.queue = code; }
+  else { editor.setPosition({ lineNumber: ln, column: model.getLineMaxColumn(ln) }); stealth.queue = '\n' + code; }
+  stealth.pos = 0; stealth.armed = true;
 }
 function stealthStep() {
   const n = 2 + Math.floor(Math.random() * 4);
@@ -172,7 +180,14 @@ require(['vs/editor/editor.main'], async () => {
   editor.onKeyDown((e) => {
     const be = e.browserEvent;
     if (be.ctrlKey && be.key === 'Enter') { e.preventDefault(); e.stopPropagation(); startStealth(); return; }
-    if (!stealth.armed) return;
+    if ((stealth.busy || stealth.pending) && !be.ctrlKey && !be.metaKey && !be.altKey && (be.key.length === 1 || be.key === 'Enter' || be.key === 'Tab')) { e.preventDefault(); e.stopPropagation(); return; }
+    if (!stealth.armed) {
+      if (be.key === 'Enter' && !be.ctrlKey && !be.shiftKey) {
+        const p = editor.getPosition(), line = editor.getModel().getLineContent(p.lineNumber);
+        if (p.column > line.length && /^\s*(?:\/\/|#|--)\s*\S.{6,}$/.test(line)) { stealth.pending = true; setTimeout(startStealth, 30); }
+      }
+      return;
+    }
     if (be.key === 'Escape') { e.preventDefault(); stopStealth(); return; }
     if (be.ctrlKey || be.metaKey || be.altKey) return;
     if (be.key.length === 1 || be.key === 'Enter' || be.key === 'Tab') { e.preventDefault(); e.stopPropagation(); stealthStep(); }
